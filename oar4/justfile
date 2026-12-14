@@ -1,0 +1,63 @@
+DEFAULT_G5K_SITE := "grenoble"
+export JUST_DIR := justfile_directory()
+
+# Load of .env if exists
+set dotenv-load
+
+alias r := rsync_g5k
+alias cpj := g5k_scp_justfile
+alias job-runner := oar4-launch-oar-job-runner
+
+default:
+    @just --list
+
+g5k_scp_justfile SITE=DEFAULT_G5K_SITE:
+    scp justfile {{ SITE }}.g5k:oar-nixos-compose/$(basename {{ JUST_DIR }})
+
+# Rsync current worktree to G5K
+rsync_g5k SITE=DEFAULT_G5K_SITE:
+    #!/usr/bin/env bash
+    set -euxo pipefail
+    cd ../../
+    rsync -avz oar-nixos-compose --delete --exclude '\#*' --exclude '*/build' --exclude '*/deploy' --exclude '*/artifact' --exclude  '*~' {{ SITE }}.g5k:
+# oarsub
+oarsub NB_NODES="4":
+    export $(oarsub -l nodes=NB_NODES,walltime=1:0:0 "$(nxc helper g5k_script) 1h" | grep OAR_JOB_ID)
+
+deploy:
+    nxc start -m OAR.$OAR_JOB_ID.stdout -W
+
+# Helpers
+copy-oar4-cargo-lock OAR4_SRC=env("OAR4_SRC", "") KAPACK_DIR=env("KAPACK_DIR", ""):
+    cp {{ OAR4_SRC }}/Cargo.lock {{ KAPACK_DIR }}/
+
+oar4-launch-oar-job-runner:
+    ps aux | grep  .oar-bipbip-commander-wrapped
+    pkill oar-bipbip
+    ps aux | grep  .oar-bipbip-commander-wrapped
+    sudo -u oar ${OAR4_DEV}/bin/oar-job-runner -d
+
+oar4-clientd:
+    ${OAR4_DEV}/bin/oar-clientd
+
+oar4-oar:
+    ${OAR4_DEV}/bin/oar
+
+# [group('inside')]
+gdb OAR-SERVICE="oar-clientd":
+    rust-gdb -q -p $(systemctl show {{ OAR-SERVICE }} --property=MainPID --value) \
+    -ex "set substitute-path /build/source $OAR4/share/oar/src"
+
+sub:
+    oar sub  'echo e2e-ok > /tmp/e2e-ok'
+
+_replace-src:
+    if [ -z "$OAR4_SRC" ]; then "echo OAR4_SRC is empty"; exit 1; fi
+    sed -i 's|src = \./\.\.;|src = '"$OAR4_SRC"';|g' oar4/package.nix
+    sed -i 's|cargoLock.lockFile = \.\./Cargo.lock;|cargoLock.lockFile = '"$OAR4_SRC"'/Cargo.lock;|g' oar4/package.nix
+
+# Update the oar4 nix package by copying and setting source dir from (need $OAR4_SRC variable which can be provided through .env)
+oar4-package-update:
+    if [ -z "$OAR4_SRC" ]; then "echo OAR4_SRC is empty"; exit 1; fi
+    cp "$OAR4_SRC"/nix/package.nix oar4/package.nix
+    just _replace-src

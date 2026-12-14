@@ -1,0 +1,13 @@
+[project]
+
+[dev-kapack.options]
+nix-flags = "--impure --override-input kapack git+file:///home/auguste/dev/kapack/redox"
+
+[dev.options]
+nix-flags = "--impure --override-input kapack git+file:///home/auguste/dev/kapack/redox"
+
+#[dev.build.nur.repos.kapack.oar]
+#src = "/home/auguste/dev/oar/redox"
+
+#[dev.build.oar-scheduler-meta-redox]
+#src = "/home/auguste/dev/oar4-copy"
